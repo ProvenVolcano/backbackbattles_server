@@ -1,0 +1,259 @@
+const express = require("express");
+const cors = require("cors");
+
+const app = express();
+const PORT = 3000;
+
+app.use(cors());
+app.use(express.json());
+
+// Static item data
+const items = [
+    {
+        id: "sword",
+        name: "Iron Sword",
+        image: "items/sword.png",
+        description: "A basic weapon.",
+        timer: 0,
+        cooldown: 10,
+        onUse: function (player, enemy) {
+            enemy.attack(10);
+        }
+    },
+    {
+        id: "shield",
+        name: "Wooden Shield",
+        image: "items/shield.png",
+        description: "A basic defense item.",
+        timer: 0,
+        cooldown: 5,
+        onUse: function (player, enemy) {
+            return false
+        }
+    },
+    {
+        id: "potion",
+        name: "Health Potion",
+        image: "items/potion.png",
+        description: "Restores health.",
+        timer: 0,
+        cooldown: 12,
+        onUse: function (player, enemy) {
+            player.heal(5)
+        }
+    },
+    {
+        id: "dagger",
+        name: "Rusty Dagger",
+        image: "items/dagger.png",
+        description: "A fast weapon with a chance to cause bleeding.",
+        timer: 0,
+        cooldown: 7,
+        onUse: function (player, enemy) {
+            enemy.attack(5);
+        }
+    },
+    {
+        id: "bow",
+        name: "Hunter's Bow",
+        image: "items/bow.png",
+        description: "A ranged weapon.",
+        timer: 0,
+        cooldown: 15,
+        onUse: function (player, enemy) {
+            enemy.attack(15);
+        }
+    },
+    {
+        id: "helmet",
+        name: "Iron Helmet",
+        image: "items/helmet.png",
+        description: "Provides a small amount of shield.",
+        timer: 0,
+        cooldown: 8,
+        onUse: function (player, enemy) {
+            player.shield += 5
+        }
+    },
+    {
+        id: "mana_crystal",
+        name: "Mana Crystal",
+        image: "items/mana_crystal.png",
+        description: "Generates mana over time.",
+        timer: 0,
+        cooldown: 9,
+        onUse: function (player, enemy) {
+            player.mana += 10
+        }
+    },
+    {
+        id: "fire_staff",
+        name: "Fire Staff",
+        image: "items/fire_staff.png",
+        description: "Casts a fireball that burns the enemy. Requires mana.",
+        timer: 0,
+        cooldown: 13,
+        onUse: function (player, enemy) {
+            if (player.mana >= 10) {
+                player.mana -= 10
+                enemy.attack(20)
+            }
+        }
+    },
+    {
+        id: "spiked_armor",
+        timer: 0,
+        cooldown: 5,
+        name: "Spiked Armor",
+        image: "items/spiked_armor.png",
+        description: "Reflects a portion of damage back to the attacker.",
+        onUse: function (player, enemy, attack) {
+            enemy.attack(parseInt((attack * 0.2) + ""));
+        }
+    },
+    {
+        id: "poison_vial",
+        timer: 0,
+        cooldown: 1,
+        name: "Poison Vial",
+        image: "items/poison_vial.png",
+        description: "Applies poison to the enemy with each attack.",
+        onUse: function (player, enemy) {
+            enemy.attack(1);
+        }
+    }
+];
+
+// Request available items
+app.get("/api/items", (req, res) => {
+    res.json(items);
+});
+
+// Receive player's choice and return a static battle
+app.post("/api/round", (req, res) => {
+    const { heroName, round, build, selectedItem } = req.body;
+
+    console.log("Build:", build);
+
+    let enemy = getRandomEnemy(build.length)
+    let player = req.body
+    player.attack = getAttacked
+    player.health = 100
+    player.build = getItemsFromIDs(player.build)
+    player.mana = 100
+    player.heal = getHealed
+
+    console.log("Received round:", round);
+    console.log("Player:", heroName);
+    console.log("Selected item:", selectedItem);
+
+    console.log("player Build:", player.build);
+    console.log("Enemy build: ", enemy.build)
+    let result = battle(player, enemy) ? "win" : "loose"
+    console.log("Result: ", result);
+
+    res.json({
+        enemyName: enemy.enemyName,
+        enemyBuild: enemy.build,
+        result: result
+    });
+});
+
+function getItemsFromIDs(build) {
+    let found = [];
+    for (let i = 0; i < items.length; i++) {
+        for (let j = 0; j < build.length; j++) {
+            if (items[i].id === build[j]) {
+                found.push(items[i]);
+                console.log("Found item: ", items[i]);
+            }
+        }
+    }
+    return found;
+}
+
+function battle(player, enemy) {
+
+    for (let item of player.build) {
+        //console.log("item ve foru p:", item);
+        item.timer = item.cooldown ?? Infinity;
+    }
+    for (let item of enemy.build) {
+        //console.log("item ve foru e:", item);
+        item.timer = item.cooldown ?? Infinity;
+    }
+
+    const TICK = 1;
+    let time = 0;
+
+    while (true) {
+        time += TICK;
+        for (let item of player.build) {
+            item.timer -= TICK;
+            if (item.timer <= 0) {
+                item.onUse(player, enemy)
+                item.timer += item.cooldown;
+            }
+        }
+
+        for (let item of enemy.build) {
+            item.timer -= TICK;
+            if (item.timer <= 0) {
+                item.onUse(enemy, player)
+                item.timer += item.cooldown;
+            }
+        }
+
+        if (player.health <= 0) return false;
+        if (enemy.health <= 0) return true;
+
+        if (time > 5000) {
+            console.log("overtime")
+            return player.health > enemy.health;
+        }
+    }
+}
+
+function getRandomEnemy(numberOfItems) {
+    return {
+        enemyName: "Evil goblin",
+        health: 100,
+        mana: 100,
+        attack: getAttacked,
+        heal: getHealed,
+        build: getRandomItems(numberOfItems)
+    }
+}
+
+function getAttacked(hit, items) {
+    // zkontroluje itemy ktere reaguji na hit od hrace v backbacku
+    this.health -= hit
+}
+
+function getHealed(amount) {
+    this.health += amount;
+    if (this.health > 100) {
+        this.health = 100;
+    }
+}
+
+
+
+function getRandomItems(count) {
+    return Array.from({ length: count }, () =>
+        items[Math.floor(Math.random() * items.length)]
+    )
+}
+
+// Static leaderboard
+app.get("/api/leaderboard", (req, res) => {
+    res.json([
+        { name: "Player1", wins: 9 },
+        { name: "Player2", wins: 7 },
+        { name: "Player3", wins: 5 }
+    ]);
+});
+
+app.listen(PORT, () => {
+    console.log(`Demo server running at http://localhost:${PORT}`);
+});
