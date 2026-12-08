@@ -5,3 +5,6 @@
 /node_modules/ws/browser.js
 /node_modules/ws/LICENSE
 /node_modules/ws/README.md
+# Runtime data
+/builds.json
+/leaderboard.json
