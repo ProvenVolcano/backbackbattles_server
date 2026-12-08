@@ -1,5 +1,7 @@
 const express = require("express");
 const cors = require("cors");
+const fs = require("fs");
+const path = require("path");
 
 const app = express();
 const PORT = 3000;
@@ -7,9 +9,68 @@ const PORT = 3000;
 app.use(cors());
 app.use(express.json());
 
-// Mana settings
 const MAX_MANA = 100;
 const START_MANA = 30;
+
+const LEADERBOARD_FILE = path.join(__dirname, "leaderboard.json");
+const LEADERBOARD_SIZE = 10;
+const MAX_NAME_LENGTH = 24;
+
+let leaderboard = loadLeaderboard();
+
+const currentGames = new Map();
+
+function loadLeaderboard() {
+    try {
+        const data = JSON.parse(fs.readFileSync(LEADERBOARD_FILE, "utf8"));
+        return Array.isArray(data) ? data : [];
+    } catch (error) {
+        return [];
+    }
+}
+
+function saveLeaderboard() {
+    try {
+        fs.writeFileSync(LEADERBOARD_FILE, JSON.stringify(leaderboard, null, 2));
+    } catch (error) {
+        console.error("Could not save leaderboard:", error);
+    }
+}
+
+function recordResult(heroName, round, won) {
+    if (typeof heroName !== "string" || !heroName.trim()) return;
+    if (!Number.isInteger(round)) return;
+
+    const name = heroName.trim().slice(0, MAX_NAME_LENGTH);
+
+    if (round === 1 || !currentGames.has(name)) {
+        currentGames.set(name, new Map());
+    }
+
+    const game = currentGames.get(name);
+    game.set(round, won);
+
+    let wins = 0;
+    for (const roundWon of game.values()) {
+        if (roundWon) wins++;
+    }
+
+    let entry = leaderboard.find(e => e.name === name);
+    let changed = false;
+
+    if (!entry) {
+        entry = { name: name, wins: 0 };
+        leaderboard.push(entry);
+        changed = true;
+    }
+
+    if (wins > entry.wins) {
+        entry.wins = wins;
+        changed = true;
+    }
+
+    if (changed) saveLeaderboard();
+}
 
 // Static item data
 const items = [
@@ -158,6 +219,7 @@ app.post("/api/round", (req, res) => {
     console.log("Enemy build: ", enemy.build)
     let result = battle(player, enemy) ? "win" : "loose"
     console.log("Result: ", result);
+    recordResult(heroName, round, result === "win");
 
     res.json({
         enemyName: enemy.enemyName,
@@ -271,13 +333,12 @@ function getRandomItems(count) {
     )
 }
 
-// Static leaderboard
 app.get("/api/leaderboard", (req, res) => {
-    res.json([
-        { name: "Player1", wins: 9 },
-        { name: "Player2", wins: 7 },
-        { name: "Player3", wins: 5 }
-    ]);
+    const top = [...leaderboard]
+        .sort((a, b) => b.wins - a.wins)
+        .slice(0, LEADERBOARD_SIZE);
+
+    res.json(top);
 });
 
 app.listen(PORT, () => {
