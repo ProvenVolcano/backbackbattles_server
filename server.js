@@ -195,16 +195,23 @@ app.get("/api/items", (req, res) => {
 
 // Receive player's choice and return a static battle
 app.post("/api/round", (req, res) => {
-    const { heroName, round, build, selectedItem } = req.body;
+    const { heroName, round, build, selectedItem } = req.body ?? {};
 
-    console.log("Build:", build);
+    if (!Array.isArray(build) || !Number.isInteger(round)) {
+        return res.status(400).json({ error: "Expected build (array of item IDs) and round (integer)." });
+    }
 
-    let enemy = getRandomEnemy(build.length)
+    // Ignore unknown item IDs
+    const buildIds = build.filter(isKnownItemId);
+
+    console.log("Build:", buildIds);
+
+    let enemy = getRandomEnemy(buildIds.length)
     let player = req.body
     player.attack = getAttacked
     player.health = 100
     player.shield = 0
-    player.build = getItemsFromIDs(player.build)
+    player.build = getItemsFromIDs(buildIds)
     player.maxMana = MAX_MANA
     player.mana = START_MANA
     player.addMana = addMana
@@ -227,6 +234,10 @@ app.post("/api/round", (req, res) => {
         result: result
     });
 });
+
+function isKnownItemId(id) {
+    return items.some(item => item.id === id);
+}
 
 function getItemsFromIDs(build) {
     let found = [];
