@@ -7,6 +7,10 @@ const PORT = 3000;
 app.use(cors());
 app.use(express.json());
 
+// Mana settings
+const MAX_MANA = 100;
+const START_MANA = 30;
+
 // Static item data
 const items = [
     {
@@ -83,7 +87,7 @@ const items = [
         timer: 0,
         cooldown: 9,
         onUse: function (player, enemy) {
-            player.mana += 10
+            player.addMana(10)
         }
     },
     {
@@ -94,8 +98,7 @@ const items = [
         timer: 0,
         cooldown: 13,
         onUse: function (player, enemy) {
-            if (player.mana >= 10) {
-                player.mana -= 10
+            if (player.spendMana(10)) {
                 enemy.attack(20)
             }
         }
@@ -139,8 +142,12 @@ app.post("/api/round", (req, res) => {
     let player = req.body
     player.attack = getAttacked
     player.health = 100
+    player.shield = 0
     player.build = getItemsFromIDs(player.build)
-    player.mana = 100
+    player.maxMana = MAX_MANA
+    player.mana = START_MANA
+    player.addMana = addMana
+    player.spendMana = spendMana
     player.heal = getHealed
 
     console.log("Received round:", round);
@@ -164,7 +171,8 @@ function getItemsFromIDs(build) {
     for (let i = 0; i < items.length; i++) {
         for (let j = 0; j < build.length; j++) {
             if (items[i].id === build[j]) {
-                found.push(items[i]);
+                // Copy the item so its timer isn't shared with other fighters
+                found.push({ ...items[i] });
                 console.log("Found item: ", items[i]);
             }
         }
@@ -218,7 +226,11 @@ function getRandomEnemy(numberOfItems) {
     return {
         enemyName: "Evil goblin",
         health: 100,
-        mana: 100,
+        shield: 0,
+        maxMana: MAX_MANA,
+        mana: START_MANA,
+        addMana: addMana,
+        spendMana: spendMana,
         attack: getAttacked,
         heal: getHealed,
         build: getRandomItems(numberOfItems)
@@ -227,7 +239,10 @@ function getRandomEnemy(numberOfItems) {
 
 function getAttacked(hit, items) {
     // zkontroluje itemy ktere reaguji na hit od hrace v backbacku
-    this.health -= hit
+    // Shield absorbs damage first, the rest hits health
+    const absorbed = Math.min(this.shield, hit);
+    this.shield -= absorbed;
+    this.health -= hit - absorbed;
 }
 
 function getHealed(amount) {
@@ -237,11 +252,22 @@ function getHealed(amount) {
     }
 }
 
+// Adds mana, capped at maxMana
+function addMana(amount) {
+    this.mana = Math.min(this.maxMana, this.mana + amount);
+}
 
+// Pays the cost and returns true if there is enough mana, otherwise returns false
+function spendMana(cost) {
+    if (this.mana < cost) return false;
+    this.mana -= cost;
+    return true;
+}
 
 function getRandomItems(count) {
     return Array.from({ length: count }, () =>
-        items[Math.floor(Math.random() * items.length)]
+        // Copy the item so its timer isn't shared with other fighters
+        ({ ...items[Math.floor(Math.random() * items.length)] })
     )
 }
 
