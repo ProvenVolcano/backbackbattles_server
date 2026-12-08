@@ -16,9 +16,76 @@ const LEADERBOARD_FILE = path.join(__dirname, "leaderboard.json");
 const LEADERBOARD_SIZE = 10;
 const MAX_NAME_LENGTH = 24;
 
+const BUILDS_FILE = path.join(__dirname, "builds.json");
+// How many builds are kept for each round (the oldest ones are dropped)
+const MAX_BUILDS_PER_ROUND = 100;
+
 let leaderboard = loadLeaderboard();
 
+// Builds of previous players, grouped by round: { "1": [{ name, build, savedAt }], ... }
+let buildDatabase = loadBuilds();
+
 const currentGames = new Map();
+
+function loadBuilds() {
+    try {
+        const data = JSON.parse(fs.readFileSync(BUILDS_FILE, "utf8"));
+        return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+    } catch (error) {
+        return {};
+    }
+}
+
+function saveBuilds() {
+    try {
+        fs.writeFileSync(BUILDS_FILE, JSON.stringify(buildDatabase, null, 2));
+    } catch (error) {
+        console.error("Could not save builds:", error);
+    }
+}
+
+// Stores the player's build so other players can fight against it in the same round
+function recordBuild(heroName, round, buildIds) {
+    if (typeof heroName !== "string" || !heroName.trim()) return;
+    if (!Number.isInteger(round) || round < 1) return;
+    if (buildIds.length === 0) return;
+
+    const name = heroName.trim().slice(0, MAX_NAME_LENGTH);
+    const key = String(round);
+
+    if (!Array.isArray(buildDatabase[key])) {
+        buildDatabase[key] = [];
+    }
+
+    const roundBuilds = buildDatabase[key];
+    roundBuilds.push({ name: name, build: buildIds, savedAt: new Date().toISOString() });
+
+    if (roundBuilds.length > MAX_BUILDS_PER_ROUND) {
+        roundBuilds.splice(0, roundBuilds.length - MAX_BUILDS_PER_ROUND);
+    }
+
+    saveBuilds();
+}
+
+// Picks a random build of another player from the same round, or null if there is none
+function getRandomStoredBuild(heroName, round) {
+    const name = typeof heroName === "string" ? heroName.trim().slice(0, MAX_NAME_LENGTH) : "";
+    const roundBuilds = buildDatabase[String(round)];
+
+    if (!Array.isArray(roundBuilds)) return null;
+
+    const candidates = roundBuilds.filter(entry =>
+        entry &&
+        typeof entry.name === "string" &&
+        entry.name !== name &&
+        Array.isArray(entry.build) &&
+        entry.build.length > 0
+    );
+
+    if (candidates.length === 0) return null;
+
+    return candidates[Math.floor(Math.random() * candidates.length)];
+}
 
 function loadLeaderboard() {
     try {
@@ -206,7 +273,7 @@ app.post("/api/round", (req, res) => {
 
     console.log("Build:", buildIds);
 
-    let enemy = getRandomEnemy(buildIds.length)
+    let enemy = getEnemy(heroName, round, buildIds.length)
     let player = req.body
     player.attack = getAttacked
     player.health = 100
@@ -227,6 +294,7 @@ app.post("/api/round", (req, res) => {
     let result = battle(player, enemy) ? "win" : "loose"
     console.log("Result: ", result);
     recordResult(heroName, round, result === "win");
+    recordBuild(heroName, round, buildIds);
 
     res.json({
         enemyName: enemy.enemyName,
@@ -295,9 +363,28 @@ function battle(player, enemy) {
     }
 }
 
+// Enemy is a build of another player from the same round.
+// If no such build exists yet, a random enemy is generated instead.
+function getEnemy(heroName, round, numberOfItems) {
+    const stored = getRandomStoredBuild(heroName, round);
+
+    if (stored) {
+        const build = getItemsFromIDs(stored.build.filter(isKnownItemId));
+        if (build.length > 0) {
+            return createFighter(stored.name, build);
+        }
+    }
+
+    return getRandomEnemy(numberOfItems);
+}
+
 function getRandomEnemy(numberOfItems) {
+    return createFighter("Evil goblin", getRandomItems(numberOfItems));
+}
+
+function createFighter(name, build) {
     return {
-        enemyName: "Evil goblin",
+        enemyName: name,
         health: 100,
         shield: 0,
         maxMana: MAX_MANA,
@@ -306,7 +393,7 @@ function getRandomEnemy(numberOfItems) {
         spendMana: spendMana,
         attack: getAttacked,
         heal: getHealed,
-        build: getRandomItems(numberOfItems)
+        build: build
     }
 }
 
