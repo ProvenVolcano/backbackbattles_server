@@ -1,7 +1,7 @@
 # Item Battles Server
 
 Jednoduchá hra inspirovaná Backpack Battles. Hráč si zadá jméno hrdiny a během 10 kol vybírá vždy dva předměty do svého batohu.
-Po každém kole se jeho sestava utká s náhodým nepřítelem. Souboj probíhá automaticky na serveru: předměty se používají samy podle svých cooldownů a vyhraje ten, komu první klesne zdraví na 0.
+Po každém kole se jeho sestava utká s buildem jiného hráče ze stejného kola. Souboj probíhá automaticky na serveru: předměty se používají samy podle svých cooldownů a vyhraje ten, komu první klesne zdraví na 0.
 
 Tento repozitář popisuje serverovou část. Klient se spouští zvlášť.
 
@@ -13,7 +13,8 @@ Tento repozitář popisuje serverovou část. Klient se spouští zvlášť.
   - Mana Crystal přidává 10 many (nad maximum se nedostane).
   - Fire Staff spotřebuje 10 many a udělí 20 poškození. Bez dostatku many se nic nestane.
 - **Cooldowny:** každý předmět se používá automaticky po uplynutí svého cooldownu.
-- **Nepřítel:** dostane stejný počet náhodných předmětů, jako má hráč.
+- **Nepřítel:** server si po každém kole uloží build hráče do `builds.json` (pro každé kolo posledních 100 buildů). Nepřítel se vybere náhodně z buildů jiných hráčů ve stejném kole a jmenuje se podle hráče, kterému build patřil.
+  - Pokud pro dané kolo zatím žádný build jiného hráče neexistuje, vygeneruje se nepřítel „Evil goblin“ se stejným počtem náhodných předmětů, jako má hráč.
 - Pokud souboj trvá déle než 5000 ticků, vyhrává ten, kdo má víc zdraví.
 
 ## Požadavky
@@ -51,8 +52,8 @@ Server poslouchá na portu `3000`. Port lze změnit v konstantě `PORT` v `serve
 | Metoda | Cesta | Popis |
 | ------ | ----- | ----- |
 | GET | `/api/items` | Vrátí seznam všech dostupných předmětů. |
-| POST | `/api/round` | Přijme `heroName`, `round`, `build` (pole ID předmětů) a `selectedItem`. Odehraje souboj a vrátí `enemyName`, `enemyBuild` a `result` (`win` / `loose`). |
-| GET | `/api/leaderboard` | Vrátí statický žebříček hráčů. |
+| POST | `/api/round` | Přijme `heroName`, `round`, `build` (pole ID předmětů) a `selectedItem`. Odehraje souboj, uloží build hráče a vrátí `enemyName`, `enemyBuild` a `result` (`win` / `loose`). Při chybějícím `build` nebo `round` vrátí 400. |
+| GET | `/api/leaderboard` | Vrátí top 10 hráčů podle nejvyššího počtu výher v jedné hře. |
 
 
 ```
